@@ -1,0 +1,933 @@
+<html lang="zh-CN"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QuickQuips - 碎片化知识管理与思维谱系工具</title>
+  <!-- 外部资源 -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  
+  <!-- Tailwind 配置 -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#0070F3',
+            secondary: '#0CCE6B',
+            accent: '#7928CA',
+            dark: '#111827',
+            light: '#FFFFFF',
+            categories: {
+              default: '#6B7280',
+              law: '#E11D48',
+              programming: '#0070F3',
+              philosophy: '#7928CA',
+              science: '#0CCE6B',
+              art: '#F59E0B',
+              history: '#6D28D9',
+              psychology: '#EC4899',
+              economics: '#00B8D9',
+              technology: '#38A169'
+            }
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          animation: {
+            'fade-in': 'fadeIn 0.3s ease-in-out',
+          },
+          keyframes: {
+            fadeIn: {
+              '0%': { opacity: '0' },
+              '100%': { opacity: '1' },
+            },
+          },
+        }
+      }
+    }
+  </script>
+  
+  <style type="text/tailwindcss">
+    @layer utilities {
+      .content-auto { content-visibility: auto; }
+      .scrollbar-hide {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+      }
+      .scrollbar-hide::-webkit-scrollbar { display: none; }
+    }
+  </style>
+  
+  <style>
+    /* 核心样式修复 */
+    body { margin: 0; padding: 0; }
+    .note-input {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      resize: none;
+      font-size: 14px;
+      transition: all 0.2s ease;
+    }
+    .note-input:focus {
+      outline: none;
+      border-color: #0070F3;
+      box-shadow: 0 0 0 3px rgba(0, 112, 243, 0.1);
+    }
+    .add-note-btn {
+      cursor: pointer;
+      background-color: #0070F3;
+      color: white;
+      border: none;
+      border-radius: 50%;
+      width: 36px;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 6px rgba(0, 112, 243, 0.2);
+      transition: all 0.2s ease;
+    }
+    .add-note-btn:hover {
+      background-color: #0056b3;
+      transform: scale(1.05);
+    }
+    .add-note-btn:active {
+      transform: scale(0.95);
+    }
+    /* 网络图基础样式 */
+    #graph-container { width: 100%; height: 500px; }
+    .node circle { stroke: #fff; stroke-width: 1.5px; cursor: pointer; }
+    .link { stroke: #999; stroke-opacity: 0.6; }
+    .tooltip {
+      position: absolute;
+      padding: 8px;
+      background: white;
+      border-radius: 4px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      pointer-events: none;
+      font-size: 12px;
+      max-width: 200px;
+    }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <!-- 顶部导航 -->
+  <header class="bg-white border-b border-gray-200">
+    <div class="container mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center space-x-2">
+        <div class="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-white">
+          <i class="fa fa-lightbulb-o"></i>
+        </div>
+        <h1 class="text-xl font-bold text-primary">QuickQuips</h1>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主内容区 -->
+  <main class="container mx-auto px-4 py-6">
+    <!-- 输入区域（修复焦点和点击问题） -->
+    <div class="max-w-2xl mx-auto mb-8">
+      <div class="relative">
+        <textarea id="note-input" class="note-input" placeholder="记录你的想法...（Ctrl+Enter 保存）" rows="3" autofocus=""></textarea>
+        <button id="add-note-btn" class="add-note-btn absolute right-3 bottom-3" title="添加笔记（Ctrl+Enter）">
+          <i class="fa fa-paper-plane"></i>
+        </button>
+      </div>
+      <!-- 手动标签选择 -->
+      <div class="mt-3">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs text-gray-600">手动添加标签：</span>
+          <button id="toggle-custom-tag" class="text-xs text-primary hover:underline">
+            <i class="fa fa-plus-circle mr-1"></i>自定义标签
+          </button>
+        </div>
+        <div id="selected-tags" class="flex flex-wrap gap-2 mb-2">
+          <!-- 已选标签将显示在这里 -->
+        </div>
+        <div id="custom-tag-input" class="hidden">
+          <div class="flex items-center space-x-2">
+            <input type="text" id="new-tag-name" class="flex-1 px-3 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-primary" placeholder="输入标签名称">
+            <input type="color" id="new-tag-color" class="w-8 h-8 border border-gray-300 rounded cursor-pointer" value="#0070F3">
+            <button id="add-custom-tag" class="px-3 py-1 text-xs bg-primary text-white rounded hover:bg-primary/90">
+              添加
+            </button>
+          </div>
+        </div>
+      </div>
+      <p class="mt-2 text-xs text-gray-500 text-center">
+        <i class="fa fa-info-circle mr-1"></i> 想法将被自动分类并发现关联
+      </p>
+    </div>
+
+    <!-- 分类区域 -->
+    <div class="max-w-2xl mx-auto mb-8">
+      <h3 class="text-sm font-medium text-gray-700 mb-3">分类</h3>
+      <div id="categories-list" class="flex flex-wrap gap-2 mb-4">
+        <!-- 分类将动态生成 -->
+      </div>
+    </div>
+
+    <!-- 笔记列表 -->
+    <div class="max-w-2xl mx-auto mb-8">
+      <h3 class="text-sm font-medium text-gray-700 mb-3">最近笔记</h3>
+      <div id="notes-list" class="space-y-3">
+        <!-- 笔记将动态生成 -->
+      </div>
+    </div>
+
+    <!-- 网络图区域 -->
+    <div class="bg-white rounded-xl shadow-sm p-4 mb-8">
+      <h3 class="text-sm font-medium text-gray-700 mb-3">知识关联图</h3>
+      <div id="graph-container"></div>
+      <!-- 网络图控制按钮 -->
+      <div class="flex justify-center space-x-4 mt-4">
+        <button id="zoom-in-btn" class="px-3 py-1 text-sm border border-gray-300 rounded hover:bg-gray-50">
+          <i class="fa fa-search-plus mr-1"></i>放大
+        </button>
+        <button id="zoom-out-btn" class="px-3 py-1 text-sm border border-gray-300 rounded hover:bg-gray-50">
+          <i class="fa fa-search-minus mr-1"></i>缩小
+        </button>
+        <button id="reset-btn" class="px-3 py-1 text-sm border border-gray-300 rounded hover:bg-gray-50">
+          <i class="fa fa-refresh mr-1"></i>重置
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- 编辑笔记模态框 -->
+  <div id="edit-note-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-md mx-4 animate-fade-in">
+      <div class="p-4 border-b border-gray-200 flex justify-between items-center">
+        <h3 class="text-lg font-medium text-gray-900">编辑笔记</h3>
+        <button id="close-modal" class="text-gray-500 hover:text-gray-700">
+          <i class="fa fa-times"></i>
+        </button>
+      </div>
+      <div class="p-4">
+        <div class="mb-4">
+          <label class="block text-sm font-medium text-gray-700 mb-2">笔记内容</label>
+          <textarea id="edit-note-content" class="w-full px-3 py-2 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-primary" rows="4" placeholder="编辑笔记内容..."></textarea>
+        </div>
+        <div class="mb-4">
+          <label class="block text-sm font-medium text-gray-700 mb-2">可用标签</label>
+          <div id="available-tags" class="flex flex-wrap gap-2">
+            <!-- 可用标签将动态生成 -->
+          </div>
+        </div>
+        <div class="mb-4">
+          <label class="block text-sm font-medium text-gray-700 mb-2">已选标签</label>
+          <div id="note-selected-tags" class="flex flex-wrap gap-2">
+            <!-- 已选标签将动态生成 -->
+          </div>
+        </div>
+        <div class="mt-2">
+          <button id="add-note-tag" class="text-xs text-primary hover:underline mb-2 inline-block">
+            <i class="fa fa-plus-circle mr-1"></i>添加新标签
+          </button>
+          <div id="note-custom-tag-input" class="hidden">
+            <div class="flex items-center space-x-2">
+              <input type="text" id="note-new-tag-name" class="flex-1 px-3 py-1 text-sm border border-gray-300 rounded focus:outline-none focus:ring-1 focus:ring-primary" placeholder="输入标签名称">
+              <input type="color" id="note-new-tag-color" class="w-8 h-8 border border-gray-300 rounded cursor-pointer" value="#0070F3">
+              <button id="note-add-custom-tag" class="px-3 py-1 text-xs bg-primary text-white rounded hover:bg-primary/90">
+                添加
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="p-4 border-t border-gray-200 flex justify-end space-x-3">
+        <button id="cancel-edit" class="px-4 py-2 text-sm border border-gray-300 rounded hover:bg-gray-50">
+          取消
+        </button>
+        <button id="save-note" class="px-4 py-2 text-sm bg-primary text-white rounded hover:bg-primary/90">
+          保存
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 增强版核心逻辑（支持手动标签）
+    const STORAGE_KEY = 'yq-notes-v2';
+    const CATEGORIES_KEY = 'yq-categories-v2';
+    let notes = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+    let categories = JSON.parse(localStorage.getItem(CATEGORIES_KEY)) || [
+      { id: 'default', name: '未分类', color: '#6B7280' },
+      { id: 'programming', name: '编程', color: '#0070F3' },
+      { id: 'philosophy', name: '哲学', color: '#7928CA' },
+      { id: 'science', name: '科学', color: '#0CCE6B' },
+      { id: 'art', name: '艺术', color: '#F59E0B' },
+      { id: 'history', name: '历史', color: '#6D28D9' },
+      { id: 'psychology', name: '心理学', color: '#EC4899' },
+      { id: 'economics', name: '经济学', color: '#00B8D9' }
+    ];
+    
+    // 当前选中的标签
+    let selectedTags = [];
+    // 当前正在编辑的笔记ID
+    let currentEditingNoteId = null;
+    // 编辑模态框中选中的标签
+    let editingTags = [];
+
+    // 工具函数
+    const utils = {
+      generateId: () => Date.now().toString(36) + Math.random().toString(36).substr(2, 5),
+      formatDate: (timestamp) => new Date(timestamp).toLocaleString(),
+      autoClassify: (text) => {
+        const keywords = {
+          programming: ['编程', '代码', '算法', '函数', '变量', '开发'],
+          philosophy: ['哲学', '思考', '理论', '逻辑', '存在', '价值'],
+          science: ['科学', '研究', '实验', '数据', '理论', '自然'],
+          art: ['艺术', '创作', '设计', '美学', '音乐', '文学'],
+          history: ['历史', '古代', '事件', '文明', '传统'],
+          psychology: ['心理', '认知', '行为', '情绪', '思维'],
+          economics: ['经济', '市场', '竞争', '价值', '投资']
+        };
+        let maxScore = 0;
+        let category = 'default';
+        Object.entries(keywords).forEach(([catId, words]) => {
+          const score = words.filter(word => text.includes(word)).length;
+          if (score > maxScore) {
+            maxScore = score;
+            category = catId;
+          }
+        });
+        return category;
+      },
+      calculateSimilarity: (text1, text2) => {
+        const words1 = text1.toLowerCase().split(/\W+/).filter(w => w);
+        const words2 = text2.toLowerCase().split(/\W+/).filter(w => w);
+        const common = words1.filter(w => words2.includes(w)).length;
+        return common / Math.max(words1.length, words2.length);
+      }
+    };
+
+    // 初始化页面
+    function init() {
+      renderCategories();
+      renderNotes();
+      initGraph();
+      bindEvents();
+    }
+
+    // 渲染分类
+    function renderCategories() {
+      const container = document.getElementById('categories-list');
+      container.innerHTML = categories.map(cat => `
+        <span 
+          class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium cursor-pointer hover:opacity-80 transition-opacity"
+          style="background-color: ${cat.color}20; color: ${cat.color}"
+          data-cat-id="${cat.id}"
+        >
+          ${cat.name}
+        </span>
+      `).join('');
+    }
+    
+    // 渲染已选标签
+    function renderSelectedTags() {
+      const container = document.getElementById('selected-tags');
+      if (selectedTags.length === 0) {
+        container.innerHTML = '<span class="text-xs text-gray-400">点击上方分类标签添加</span>';
+        return;
+      }
+      container.innerHTML = selectedTags.map(tagId => {
+        const tag = categories.find(c => c.id === tagId);
+        return tag ? `
+          <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium"
+                style="background-color: ${tag.color}20; color: ${tag.color}">
+            ${tag.name}
+            <button class="ml-1 text-xs hover:text-red-500" onclick="removeTag('${tagId}')">
+              <i class="fa fa-times"></i>
+            </button>
+          </span>
+        ` : '';
+      }).join('');
+    }
+    
+    // 添加标签
+    function addTag(tagId) {
+      if (!selectedTags.includes(tagId)) {
+        selectedTags.push(tagId);
+        renderSelectedTags();
+      }
+    }
+    
+    // 移除标签
+    function removeTag(tagId) {
+      selectedTags = selectedTags.filter(id => id !== tagId);
+      renderSelectedTags();
+    }
+    
+    // 保存分类到本地存储
+    function saveCategories() {
+      localStorage.setItem(CATEGORIES_KEY, JSON.stringify(categories));
+    }
+    
+    // 编辑笔记内容和标签
+    function editNote(noteId) {
+      const note = notes.find(n => n.id === noteId);
+      if (!note) return;
+      
+      currentEditingNoteId = noteId;
+      editingTags = [...(note.tags || [note.category])]; // 复制当前标签
+      
+      // 显示笔记内容
+      document.getElementById('edit-note-content').value = note.content;
+      
+      // 渲染可用标签
+      renderAvailableTags();
+      
+      // 渲染已选标签
+      renderEditingTags();
+      
+      // 显示模态框
+      document.getElementById('edit-note-modal').classList.remove('hidden');
+      document.getElementById('edit-note-content').focus();
+    }
+    
+    // 渲染可用标签
+    function renderAvailableTags() {
+      const container = document.getElementById('available-tags');
+      container.innerHTML = categories.map(cat => {
+        const isSelected = editingTags.includes(cat.id);
+        return `
+          <span 
+            class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-opacity ${
+              isSelected ? 'opacity-50 cursor-not-allowed' : 'hover:opacity-80'
+            }"
+            style="background-color: ${cat.color}20; color: ${cat.color}"
+            data-cat-id="${cat.id}"
+            ${isSelected ? 'disabled' : ''}
+            onclick="${isSelected ? '' : `addEditingTag('${cat.id}')`}"
+          >
+            ${cat.name}
+          </span>
+        `;
+      }).join('');
+    }
+    
+    // 渲染编辑中的已选标签
+    function renderEditingTags() {
+      const container = document.getElementById('note-selected-tags');
+      if (editingTags.length === 0) {
+        container.innerHTML = '<span class="text-xs text-gray-400">点击上方标签添加</span>';
+        return;
+      }
+      container.innerHTML = editingTags.map(tagId => {
+        const tag = categories.find(c => c.id === tagId);
+        return tag ? `
+          <span class="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium"
+                style="background-color: ${tag.color}20; color: ${tag.color}">
+            ${tag.name}
+            <button class="ml-1 text-xs hover:text-red-500" onclick="removeEditingTag('${tagId}')">
+              <i class="fa fa-times"></i>
+            </button>
+          </span>
+        ` : '';
+      }).join('');
+    }
+    
+    // 添加编辑中的标签
+    function addEditingTag(tagId) {
+      if (!editingTags.includes(tagId)) {
+        editingTags.push(tagId);
+        renderAvailableTags();
+        renderEditingTags();
+      }
+    }
+    
+    // 移除编辑中的标签
+    function removeEditingTag(tagId) {
+      editingTags = editingTags.filter(id => id !== tagId);
+      renderAvailableTags();
+      renderEditingTags();
+    }
+    
+    // 保存笔记内容和标签
+    function saveNote() {
+      if (!currentEditingNoteId) return;
+      
+      const noteIndex = notes.findIndex(n => n.id === currentEditingNoteId);
+      if (noteIndex === -1) return;
+      
+      // 获取新内容
+      const newContent = document.getElementById('edit-note-content').value.trim();
+      if (!newContent) {
+        alert('笔记内容不能为空');
+        return;
+      }
+      
+      // 确保至少有一个标签
+      if (editingTags.length === 0) {
+        alert('请至少保留一个标签');
+        return;
+      }
+      
+      // 更新笔记内容和标签
+      const oldContent = notes[noteIndex].content;
+      notes[noteIndex].content = newContent;
+      notes[noteIndex].tags = editingTags;
+      
+      // 如果内容改变了，重新计算关联笔记
+      if (newContent !== oldContent) {
+        // 重新自动分类
+        const newCategory = utils.autoClassify(newContent);
+        notes[noteIndex].category = newCategory;
+        
+        // 重新计算关联笔记
+        const relatedNotes = notes
+          .filter(note => note.id !== currentEditingNoteId) // 排除自己
+          .map(note => ({
+            id: note.id,
+            similarity: utils.calculateSimilarity(newContent, note.content)
+          }))
+          .filter(item => item.similarity > 0.2)
+          .sort((a, b) => b.similarity - a.similarity)
+          .slice(0, 2)
+          .map(item => item.id);
+        
+        notes[noteIndex].relatedNotes = relatedNotes.length > 0 ? relatedNotes : [];
+      }
+      
+      // 保存到本地存储
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+      
+      // 更新界面
+      renderNotes();
+      initGraph();
+      
+      // 关闭模态框
+      closeEditModal();
+      
+      // 提示成功
+      alert('笔记更新成功！');
+    }
+    
+    // 关闭编辑模态框
+    function closeEditModal() {
+      document.getElementById('edit-note-modal').classList.add('hidden');
+      currentEditingNoteId = null;
+      editingTags = [];
+    }
+
+    // 渲染笔记列表
+    function renderNotes() {
+      const container = document.getElementById('notes-list');
+      if (notes.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-8 text-gray-500">
+            <i class="fa fa-sticky-note-o text-2xl mb-2"></i>
+            <p>暂无笔记，开始记录你的想法吧～</p>
+          </div>
+        `;
+        return;
+      }
+      container.innerHTML = notes.map(note => {
+        const tags = note.tags || [note.category]; // 兼容旧数据
+        return `
+          <div class="bg-white p-4 rounded-lg border border-gray-100 shadow-sm">
+            <div class="flex justify-between items-start mb-2">
+              <div class="flex flex-wrap gap-1">
+                ${tags.map(tagId => {
+                  const tag = categories.find(c => c.id === tagId);
+                  return tag ? `
+                    <span class="text-xs font-medium px-2 py-1 rounded cursor-pointer hover:opacity-80 transition-opacity" 
+                          style="background-color: ${tag.color}20; color: ${tag.color}"
+                          onclick="editNote('${note.id}')">
+                      ${tag.name}
+                    </span>
+                  ` : '';
+                }).join('')}
+              </div>
+              <div class="flex items-center space-x-2">
+                <button class="text-xs text-gray-500 hover:text-primary mr-2" onclick="editNote('${note.id}')" title="编辑笔记">
+                  <i class="fa fa-pencil"></i>
+                </button>
+                <span class="text-xs text-gray-500">${utils.formatDate(note.timestamp)}</span>
+              </div>
+            </div>
+            <p class="text-gray-800 text-sm mb-2">${note.content}</p>
+            ${note.relatedNotes && note.relatedNotes.length > 0 ? `
+              <div class="flex flex-wrap gap-1 mt-2">
+                <span class="text-xs text-gray-500">关联笔记：</span>
+                ${note.relatedNotes.map(id => {
+                  const related = notes.find(n => n.id === id);
+                  return related ? `
+                    <span class="text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-700 hover:bg-gray-200 cursor-pointer" data-note-id="${id}">
+                      ${related.content.substring(0, 10)}...
+                    </span>
+                  ` : '';
+                }).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    // 初始化网络图
+    function initGraph() {
+      const container = document.getElementById('graph-container');
+      const width = container.clientWidth;
+      const height = container.clientHeight;
+
+      // 准备数据
+      const nodes = notes.map(note => ({
+        id: note.id,
+        content: note.content,
+        category: note.category,
+        tags: note.tags,
+        color: categories.find(c => c.id === note.category)?.color || '#6B7280'
+      }));
+
+      const links = [];
+      notes.forEach(note => {
+        if (note.relatedNotes) {
+          note.relatedNotes.forEach(relatedId => {
+            if (nodes.find(n => n.id === relatedId)) {
+              links.push({ source: note.id, target: relatedId });
+            }
+          });
+        }
+      });
+
+      // 创建 SVG
+      const svg = d3.select('#graph-container')
+        .append('svg')
+        .attr('width', width)
+        .attr('height', height);
+
+      // 缩放功能
+      const zoom = d3.zoom()
+        .scaleExtent([0.5, 3])
+        .on('zoom', (event) => {
+          g.attr('transform', event.transform);
+        });
+
+      svg.call(zoom);
+
+      const g = svg.append('g');
+
+      // 绘制连接线
+      g.append('g')
+        .selectAll('line')
+        .data(links)
+        .enter()
+        .append('line')
+        .attr('class', 'link')
+        .attr('stroke-width', 1);
+
+      // 绘制节点
+      const nodeGroups = g.append('g')
+        .selectAll('.node')
+        .data(nodes)
+        .enter()
+        .append('g')
+        .attr('class', 'node')
+        .call(d3.drag()
+          .on('start', dragstarted)
+          .on('drag', dragged)
+          .on('end', dragended)
+        );
+
+      nodeGroups.append('circle')
+        .attr('r', 6)
+        .attr('fill', d => {
+          // 如果笔记有多个标签，使用第一个标签的颜色
+          const firstTagId = d.tags && d.tags.length > 0 ? d.tags[0] : d.category;
+          const tag = categories.find(c => c.id === firstTagId);
+          return tag ? tag.color : '#6B7280';
+        });
+
+      nodeGroups.append('text')
+        .attr('dx', 8)
+        .attr('dy', 3)
+        .attr('font-size', 10)
+        .text(d => d.content.substring(0, 8) + '...');
+
+      // 力导向图模拟
+      const simulation = d3.forceSimulation(nodes)
+        .force('link', d3.forceLink(links).id(d => d.id).distance(100))
+        .force('charge', d3.forceManyBody().strength(-300))
+        .force('center', d3.forceCenter(width / 2, height / 2))
+        .force('collision', d3.forceCollide().radius(20));
+
+      simulation.on('tick', () => {
+        d3.selectAll('line')
+          .attr('x1', d => d.source.x)
+          .attr('y1', d => d.source.y)
+          .attr('x2', d => d.target.x)
+          .attr('y2', d => d.target.y);
+
+        d3.selectAll('.node')
+          .attr('transform', d => `translate(${d.x},${d.y})`);
+      });
+
+      // 拖拽函数
+      function dragstarted(event, d) {
+        if (!event.active) simulation.alphaTarget(0.3).restart();
+        d.fx = d.x;
+        d.fy = d.y;
+      }
+
+      function dragged(event, d) {
+        d.fx = event.x;
+        d.fy = event.y;
+      }
+
+      function dragended(event, d) {
+        if (!event.active) simulation.alphaTarget(0);
+        d.fx = null;
+        d.fy = null;
+      }
+
+      // 缩放控制
+      document.getElementById('zoom-in-btn').addEventListener('click', () => {
+        svg.transition().call(zoom.scaleBy, 1.2);
+      });
+
+      document.getElementById('zoom-out-btn').addEventListener('click', () => {
+        svg.transition().call(zoom.scaleBy, 0.8);
+      });
+
+      document.getElementById('reset-btn').addEventListener('click', () => {
+        svg.transition().call(zoom.transform, d3.zoomIdentity);
+        simulation.alpha(0.3).restart();
+      });
+    }
+
+    // 绑定事件（修复输入响应核心）
+    function bindEvents() {
+      const noteInput = document.getElementById('note-input');
+      const addNoteBtn = document.getElementById('add-note-btn');
+
+      // 点击按钮添加笔记
+      addNoteBtn.addEventListener('click', addNote);
+
+      // Ctrl+Enter 添加笔记（修复快捷键响应）
+      noteInput.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault(); // 阻止默认换行行为
+          addNote();
+        }
+      });
+
+      // 分类点击筛选和添加标签
+      document.querySelectorAll('[data-cat-id]').forEach(el => {
+        el.addEventListener('click', (e) => {
+          const catId = e.currentTarget.dataset.catId;
+          
+          // 检查是否按住Shift键（用于添加标签）
+          if (e.shiftKey) {
+            e.preventDefault();
+            addTag(catId);
+          } else {
+            // 正常点击筛选笔记
+            const filtered = notes.filter(note => {
+              const tags = note.tags || [note.category];
+              return tags.includes(catId);
+            });
+            const container = document.getElementById('notes-list');
+            if (filtered.length === 0) {
+              container.innerHTML = `<div class="text-center py-4 text-gray-500">该分类暂无笔记</div>`;
+              return;
+            }
+            container.innerHTML = filtered.map(note => {
+              const tags = note.tags || [note.category];
+              return `
+                <div class="bg-white p-4 rounded-lg border border-gray-100 shadow-sm">
+                  <div class="flex justify-between items-start mb-2">
+                    <div class="flex flex-wrap gap-1">
+                      ${tags.map(tagId => {
+                        const tag = categories.find(c => c.id === tagId);
+                        return tag ? `
+                          <span class="text-xs font-medium px-2 py-1 rounded" style="background-color: ${tag.color}20; color: ${tag.color}">
+                            ${tag.name}
+                          </span>
+                        ` : '';
+                      }).join('')}
+                    </div>
+                    <span class="text-xs text-gray-500">${utils.formatDate(note.timestamp)}</span>
+                  </div>
+                  <p class="text-gray-800 text-sm">${note.content}</p>
+                </div>
+              `;
+            }).join('');
+          }
+        });
+      });
+      
+      // 自定义标签相关事件
+      document.getElementById('toggle-custom-tag').addEventListener('click', () => {
+        const customTagInput = document.getElementById('custom-tag-input');
+        customTagInput.classList.toggle('hidden');
+        if (!customTagInput.classList.contains('hidden')) {
+          document.getElementById('new-tag-name').focus();
+        }
+      });
+      
+      document.getElementById('add-custom-tag').addEventListener('click', () => {
+        const tagName = document.getElementById('new-tag-name').value.trim();
+        const tagColor = document.getElementById('new-tag-color').value;
+        
+        if (!tagName) {
+          alert('请输入标签名称');
+          return;
+        }
+        
+        // 检查标签是否已存在
+        if (categories.some(cat => cat.name === tagName)) {
+          alert('标签已存在');
+          return;
+        }
+        
+        // 创建新标签
+        const newTag = {
+          id: 'custom-' + utils.generateId(),
+          name: tagName,
+          color: tagColor
+        };
+        
+        categories.push(newTag);
+        saveCategories();
+        renderCategories();
+        
+        // 清空输入
+        document.getElementById('new-tag-name').value = '';
+        document.getElementById('custom-tag-input').classList.add('hidden');
+        
+        // 自动选中新创建的标签
+        addTag(newTag.id);
+      });
+      
+      // 按Enter键添加自定义标签
+      document.getElementById('new-tag-name').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          document.getElementById('add-custom-tag').click();
+        }
+      });
+      
+      // 编辑笔记模态框相关事件
+      document.getElementById('close-modal').addEventListener('click', closeEditModal);
+      document.getElementById('cancel-edit').addEventListener('click', closeEditModal);
+      document.getElementById('save-note').addEventListener('click', saveNote);
+      
+      // 模态框中添加新标签
+      document.getElementById('add-note-tag').addEventListener('click', () => {
+        const customTagInput = document.getElementById('note-custom-tag-input');
+        customTagInput.classList.toggle('hidden');
+        if (!customTagInput.classList.contains('hidden')) {
+          document.getElementById('note-new-tag-name').focus();
+        }
+      });
+      
+      document.getElementById('note-add-custom-tag').addEventListener('click', () => {
+        const tagName = document.getElementById('note-new-tag-name').value.trim();
+        const tagColor = document.getElementById('note-new-tag-color').value;
+        
+        if (!tagName) {
+          alert('请输入标签名称');
+          return;
+        }
+        
+        // 检查标签是否已存在
+        if (categories.some(cat => cat.name === tagName)) {
+          alert('标签已存在');
+          return;
+        }
+        
+        // 创建新标签
+        const newTag = {
+          id: 'custom-' + utils.generateId(),
+          name: tagName,
+          color: tagColor
+        };
+        
+        categories.push(newTag);
+        saveCategories();
+        renderCategories();
+        renderAvailableTags(); // 更新模态框中的可用标签
+        
+        // 清空输入
+        document.getElementById('note-new-tag-name').value = '';
+        document.getElementById('note-custom-tag-input').classList.add('hidden');
+        
+        // 自动选中新创建的标签
+        addEditingTag(newTag.id);
+      });
+      
+      // 按Enter键添加模态框中的自定义标签
+      document.getElementById('note-new-tag-name').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          document.getElementById('note-add-custom-tag').click();
+        }
+      });
+      
+      // 点击模态框外部关闭
+      document.getElementById('edit-note-modal').addEventListener('click', (e) => {
+        if (e.target === document.getElementById('edit-note-modal')) {
+          closeEditModal();
+        }
+      });
+    }
+
+    // 添加笔记（修复核心逻辑）
+    function addNote() {
+      const input = document.getElementById('note-input');
+      const content = input.value.trim();
+      if (!content) {
+        alert('请输入笔记内容');
+        return;
+      }
+
+      // 自动分类
+      const category = utils.autoClassify(content);
+
+      // 发现关联笔记
+      const relatedNotes = notes
+        .map(note => ({
+          id: note.id,
+          similarity: utils.calculateSimilarity(content, note.content)
+        }))
+        .filter(item => item.similarity > 0.2)
+        .sort((a, b) => b.similarity - a.similarity)
+        .slice(0, 2)
+        .map(item => item.id);
+
+      // 创建新笔记
+      const newNote = {
+        id: utils.generateId(),
+        content,
+        timestamp: Date.now(),
+        category,
+        tags: selectedTags.length > 0 ? selectedTags : [category],
+        relatedNotes: relatedNotes.length > 0 ? relatedNotes : []
+      };
+      
+      // 清空选中的标签
+      selectedTags = [];
+      renderSelectedTags();
+
+      // 添加到列表并保存
+      notes.unshift(newNote);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(notes));
+
+      // 更新界面
+      renderNotes();
+      initGraph(); // 重新渲染网络图
+      input.value = '';
+      input.focus(); // 保持输入焦点
+
+      // 提示成功
+      alert('笔记添加成功！');
+    }
+
+    // 初始化应用
+    document.addEventListener('DOMContentLoaded', init);
+  </script>
+
+</body></html>
